@@ -354,7 +354,7 @@ $('sSave').onclick=()=>{
   const a=rides();a.push(r);
   if(!saveRides(a))return;
   pendingRide=null;$('sPend').hidden=true;$('sNav').hidden=false;msg('Ride saved in history.');
-  if(sv.get()&&autoOn())pushStrava(r);
+  (async()=>{if(sv.get()&&autoOn())await pushStrava(r);await pushCal(r);})();
 };
 $('sDisc').onclick=()=>{if(confirm('Discard this ride? It will not be saved or uploaded to Strava.')){pendingRide=null;msg('Ride discarded.');go('free');}};
 
@@ -366,7 +366,7 @@ async function fn(b){
 }
 async function stravaToken(){
   let t=sv.get();if(!t)throw new Error('Strava is not connected');
-  if(t.expires_at*1000<Date.now()+60000){t=await fn({action:'refresh',refresh_token:t.refresh_token});sv.set(t);}
+  if(t.expires_at*1000<Date.now()+60000){t=Object.assign({},t,await fn({action:'refresh',refresh_token:t.refresh_token}));sv.set(t);}
   return t.access_token;
 }
 async function pushStrava(r){
@@ -379,6 +379,20 @@ async function pushStrava(r){
     if(u.activity_id){const a=rides(),x=a.find(y=>y.id===r.id);if(x){x.strava=true;saveRides(a);}msg('Uploaded to Strava.');}
     else msg('Strava is still processing the ride. Check your feed in a minute.');
   }catch(e){msg('Strava upload failed: '+e.message);}
+}
+/* ---------- Calendar sync (coach calendar) ---------- */
+async function pushCal(r){
+  const t=sv.get(),cal=t&&t.cal,n=r.rec.length;
+  if(!cal||n<60)return;
+  const avgW=Math.round(r.rec.reduce((s,x)=>s+(x[0]||0),0)/n);
+  const hs=r.rec.filter(x=>x[1]>0),avgH=hs.length?Math.round(hs.reduce((s,x)=>s+x[1],0)/hs.length):null;
+  const d=new Date(r.date),day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  let a=rides(),x=a.find(y=>y.id===r.id);if(x){x.calPending=true;saveRides(a);}
+  try{
+    await fn({action:'calendar',cal,ride:{id:String(r.id),day,name:r.name,seconds:n,avg_watts:avgW,avg_hr:avgH}});
+    a=rides();x=a.find(y=>y.id===r.id);if(x){delete x.calPending;x.cal=true;saveRides(a);}
+    msg('Ride added to the calendar.');
+  }catch(e){msg('Calendar sync failed, it will retry next time: '+e.message);}
 }
 $('bS').onclick=async()=>{
   if(sv.get()){if(confirm('Disconnect Strava?')){sv.set(null);updS();}return;}
@@ -414,6 +428,7 @@ $('sHist').onclick=()=>go('hist');
     else{try{sv.set(await fn({action:'token',code}));msg('Strava connected.');}catch(e){msg('Strava connection failed: '+e.message);}}
   }
   updS();
+  for(const r of rides().filter(y=>y.calPending&&!y.cal))await pushCal(r);
 })();
 
 /* ---------- Clocks ---------- */
