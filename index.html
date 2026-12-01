@@ -383,7 +383,8 @@ async function pushStrava(r){
 /* ---------- Calendar sync (coach calendar) ---------- */
 async function pushCal(r){
   const t=sv.get(),cal=t&&t.cal,n=r.rec.length;
-  if(!cal||n<60)return;
+  if(!cal){if(t)msg('Ride not sent to the calendar: disconnect and reconnect Strava first.');return;}
+  if(n<60){msg('Ride is under a minute, so it was not sent to the calendar.');return;}
   const avgW=Math.round(r.rec.reduce((s,x)=>s+(x[0]||0),0)/n);
   const hs=r.rec.filter(x=>x[1]>0),avgH=hs.length?Math.round(hs.reduce((s,x)=>s+x[1],0)/hs.length):null;
   const d=new Date(r.date),day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -425,7 +426,7 @@ $('sHist').onclick=()=>go('hist');
   else if(code&&q.get('scope')){
     history.replaceState(null,'',location.pathname);
     if(!q.get('scope').includes('activity:write')){msg('Strava connected without upload permission. Connect again and keep that permission ticked.');}
-    else{try{sv.set(await fn({action:'token',code}));msg('Strava connected.');}catch(e){msg('Strava connection failed: '+e.message);}}
+    else{try{const tk=await fn({action:'token',code});sv.set(tk);msg(tk.cal?'Strava connected. Calendar linked.':'Strava connected, but the calendar link failed: '+(tk.cal_status||'the updated strava.js is not deployed yet')+'.');}catch(e){msg('Strava connection failed: '+e.message);}}
   }
   updS();
   for(const r of rides().filter(y=>y.calPending&&!y.cal))await pushCal(r);
