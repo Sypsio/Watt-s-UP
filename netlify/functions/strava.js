@@ -32,14 +32,15 @@ async function toCalendar(b, out) {
   const api = url.replace(/\/$/, '') + '/rest/v1/workouts';
 
   const dup = await (await fetch(api + '?select=id&external_id=eq.' + encodeURIComponent(row.external_id), { headers: h })).json();
-  if (Array.isArray(dup) && dup.length) return out(200, { status: 'already in calendar' });
+  if (!Array.isArray(dup)) return out(502, { message: 'Calendar lookup failed: ' + JSON.stringify(dup).slice(0, 200) });
+  if (dup.length) return out(200, { status: 'already in calendar' });
 
   const pl = await (await fetch(api + '?select=id&sport=eq.Bike&done=eq.false&day=eq.' + day + '&order=created_at.asc&limit=1', { headers: h })).json();
   const planned = Array.isArray(pl) && pl.length ? pl[0].id : null;
   const resp = planned
     ? await fetch(api + '?id=eq.' + planned, { method: 'PATCH', headers: h, body: JSON.stringify(row) })
     : await fetch(api, { method: 'POST', headers: h, body: JSON.stringify({ ...row, day, sport: 'Bike', title: String(r.name || 'Free ride').slice(0, 80), description: '' }) });
-  if (!resp.ok) return out(502, { message: 'Calendar save failed' });
+  if (!resp.ok) return out(502, { message: 'Calendar save failed: ' + (await resp.text()).slice(0, 200) });
   return out(200, { status: planned ? 'filled planned workout' : 'added' });
 }
 
